@@ -51,7 +51,7 @@ public class E621ApiClient : IImageService
         var effectiveLimit = Math.Clamp(limit, 1, 320);
         var effectivePage = Math.Clamp(page, 1, 750);
 
-        var urlBuilder = new StringBuilder($"{baseUrl}/posts.json?limit={effectiveLimit}&page={effectivePage}");
+        var urlBuilder = new StringBuilder($"{baseUrl}/posts.json?limit={effectiveLimit}&page={effectivePage}&mode=extended");
         if (!string.IsNullOrWhiteSpace(query))
         {
             urlBuilder.Append($"&tags={Uri.EscapeDataString(query.Trim())}");
@@ -62,14 +62,14 @@ public class E621ApiClient : IImageService
         response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var result = await JsonSerializer.DeserializeAsync<E621PostsResponse>(stream, cancellationToken: cancellationToken);
+        var posts = await JsonSerializer.DeserializeAsync<List<E621PostDto>>(stream, cancellationToken: cancellationToken);
 
-        if (result?.Posts == null)
+        if (posts == null || posts.Count == 0)
         {
             return Array.Empty<ImagePost>();
         }
 
-        return result.Posts.Select(MapToImagePost).ToList();
+        return posts.Select(MapToImagePost).ToList();
     }
 
     public async Task<ImagePost?> GetPostByIdAsync(long id, CancellationToken cancellationToken = default)
@@ -83,7 +83,7 @@ public class E621ApiClient : IImageService
         }
 
         var baseUrl = AppSettings.ApiBaseUrl.TrimEnd('/');
-        var url = $"{baseUrl}/posts/{id}.json";
+        var url = $"{baseUrl}/posts/{id}.json?mode=extended";
 
         using var request = CreateRequest(HttpMethod.Get, url);
         using var response = await HttpClient.SendAsync(request, cancellationToken);
@@ -94,11 +94,11 @@ public class E621ApiClient : IImageService
         response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var result = await JsonSerializer.DeserializeAsync<E621SinglePostResponse>(stream, cancellationToken: cancellationToken);
+        var post = await JsonSerializer.DeserializeAsync<E621PostDto>(stream, cancellationToken: cancellationToken);
 
-        if (result?.Post != null)
+        if (post != null)
         {
-            var mappedPost = MapToImagePost(result.Post);
+            var mappedPost = MapToImagePost(post);
             BookmarkService.Instance.CachePost(mappedPost);
             return mappedPost;
         }
@@ -252,14 +252,17 @@ public class E621ApiClient : IImageService
             _ => dto.Rating
         };
 
-        var ext = dto.File?.Ext?.ToLowerInvariant() ?? "jpg";
+        var ext = dto.Files?.Meta?.Ext?.ToLowerInvariant() ?? "jpg";
         var isImage = ext is "jpg" or "jpeg" or "png" or "webp" or "gif";
+        var originalUrl = dto.Files?.Original?.Url;
+        var sampleImageUrl = dto.Files?.Sample?.Jpg ?? dto.Files?.Sample?.Webp;
+        var hasSample = dto.Files?.Meta?.HasSample ?? dto.Has?.Sample ?? false;
 
         // Thumbnail image preview (small size for fast gallery grid loading)
-        var previewUrl = dto.Preview?.Url;
+        var previewUrl = dto.Files?.Preview?.Jpg ?? dto.Files?.Preview?.Webp;
         if (string.IsNullOrWhiteSpace(previewUrl) && isImage)
         {
-            previewUrl = dto.Sample?.Url ?? dto.File?.Url ?? string.Empty;
+            previewUrl = sampleImageUrl ?? originalUrl ?? string.Empty;
         }
         else if (string.IsNullOrWhiteSpace(previewUrl))
         {
@@ -268,20 +271,20 @@ public class E621ApiClient : IImageService
 
         // Reasonable size preview/sample image (typically ~850px-1280px) to prevent loading massive multi-megabyte files
         string sampleUrl;
-        if (dto.Sample != null && dto.Sample.Has && !string.IsNullOrWhiteSpace(dto.Sample.Url))
+        if (hasSample && !string.IsNullOrWhiteSpace(sampleImageUrl))
         {
-            sampleUrl = dto.Sample.Url;
+            sampleUrl = sampleImageUrl;
         }
-        else if (isImage && !string.IsNullOrWhiteSpace(dto.File?.Url))
+        else if (isImage && !string.IsNullOrWhiteSpace(originalUrl))
         {
-            sampleUrl = dto.File.Url;
+            sampleUrl = originalUrl;
         }
         else
         {
             sampleUrl = previewUrl;
         }
 
-        var fullUrl = dto.File?.Url ?? sampleUrl;
+        var fullUrl = originalUrl ?? sampleUrl;
 
         var childIds = dto.Relationships?.Children != null ? new List<long>(dto.Relationships.Children) : new List<long>();
         var poolIds = dto.Pools != null ? new List<long>(dto.Pools) : new List<long>();
@@ -292,13 +295,14 @@ public class E621ApiClient : IImageService
             Title = $"Post #{dto.Id}",
             Artist = artist,
             Rating = rating,
-            Score = dto.Score?.Total ?? 0,
-            FavCount = dto.FavCount,
-            IsFavorited = dto.IsFavorited,
-            Width = dto.File?.Width ?? dto.Sample?.Width ?? 0,
-            Height = dto.File?.Height ?? dto.Sample?.Height ?? 0,
-            FileExtension = dto.File?.Ext ?? "jpg",
-            FileSizeFormatted = FormatBytes(dto.File?.Size ?? 0),
+            Score = dto.Stats?.Score?.Total ?? 0,
+            FavCount = dto.Stats?.FavCount ?? 0,
+            IsFavorited = dto.Stats?.IsFavorited ?? false,
+            OurScore = dto.Stats?.Vote is int vote and not 0 ? vote : null,
+            Width = dto.Files?.Original?.Width ?? dto.Files?.Sample?.Width ?? 0,
+            Height = dto.Files?.Original?.Height ?? dto.Files?.Sample?.Height ?? 0,
+            FileExtension = dto.Files?.Meta?.Ext ?? "jpg",
+            FileSizeFormatted = FormatBytes(dto.Files?.Meta?.Size ?? 0),
             CreatedAt = dto.CreatedAt,
             PreviewUrl = previewUrl,
             SampleUrl = sampleUrl,
@@ -311,7 +315,7 @@ public class E621ApiClient : IImageService
             Sources = dto.Sources ?? new(),
             Description = dto.Description ?? string.Empty,
             ParentId = dto.Relationships?.ParentId,
-            HasChildren = dto.Relationships?.HasChildren ?? (childIds.Count > 0),
+            HasChildren = dto.Has?.Children ?? dto.Relationships?.HasChildren ?? (childIds.Count > 0),
             ChildIds = childIds,
             PoolIds = poolIds
         };
@@ -390,16 +394,16 @@ public class E621ApiClient : IImageService
         // Strategy 1: Attempt direct /favorites.json
         try
         {
-            var url = $"{baseUrl}/favorites.json?limit={effectiveLimit}&page={effectivePage}";
+            var url = $"{baseUrl}/favorites.json?limit={effectiveLimit}&page={effectivePage}&mode=extended";
             using var request = CreateRequest(HttpMethod.Get, url);
             using var response = await HttpClient.SendAsync(request, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                var result = await JsonSerializer.DeserializeAsync<E621PostsResponse>(stream, cancellationToken: cancellationToken);
-                if (result?.Posts != null && result.Posts.Count > 0)
+                var posts = await JsonSerializer.DeserializeAsync<List<E621PostDto>>(stream, cancellationToken: cancellationToken);
+                if (posts != null && posts.Count > 0)
                 {
-                    return result.Posts.Select(MapToImagePost).ToList();
+                    return posts.Select(MapToImagePost).ToList();
                 }
             }
         }
@@ -579,7 +583,7 @@ public class E621ApiClient : IImageService
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var voteResult = await JsonSerializer.DeserializeAsync<E621VoteResponseDto>(stream, cancellationToken: cancellationToken);
 
-            var total = voteResult?.Score?.Total ?? 0;
+            var total = voteResult?.Score ?? 0;
             var ourScore = voteResult?.OurScore;
 
             return (true, total, ourScore);

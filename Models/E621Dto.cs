@@ -4,18 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace View621.Models;
 
-public class E621PostsResponse
-{
-    [JsonPropertyName("posts")]
-    public List<E621PostDto> Posts { get; set; } = new();
-}
-
-public class E621SinglePostResponse
-{
-    [JsonPropertyName("post")]
-    public E621PostDto? Post { get; set; }
-}
-
 public class E621PostDto
 {
     [JsonPropertyName("id")]
@@ -24,26 +12,20 @@ public class E621PostDto
     [JsonPropertyName("created_at")]
     public DateTime CreatedAt { get; set; }
 
-    [JsonPropertyName("file")]
-    public E621FileDto? File { get; set; }
+    [JsonPropertyName("files")]
+    public E621PostFilesDto? Files { get; set; }
 
-    [JsonPropertyName("preview")]
-    public E621PreviewDto? Preview { get; set; }
+    [JsonPropertyName("stats")]
+    public E621PostStatsDto? Stats { get; set; }
 
-    [JsonPropertyName("sample")]
-    public E621SampleDto? Sample { get; set; }
-
-    [JsonPropertyName("score")]
-    public E621ScoreDto? Score { get; set; }
+    [JsonPropertyName("has")]
+    public E621PostHasDto? Has { get; set; }
 
     [JsonPropertyName("tags")]
     public E621TagsDto? Tags { get; set; }
 
     [JsonPropertyName("rating")]
     public string Rating { get; set; } = "s";
-
-    [JsonPropertyName("fav_count")]
-    public int FavCount { get; set; }
 
     [JsonPropertyName("sources")]
     public List<string>? Sources { get; set; }
@@ -56,9 +38,6 @@ public class E621PostDto
 
     [JsonPropertyName("pools")]
     public List<long>? Pools { get; set; }
-
-    [JsonPropertyName("is_favorited")]
-    public bool IsFavorited { get; set; }
 }
 
 public class E621VoteResponseDto
@@ -67,7 +46,13 @@ public class E621VoteResponseDto
     public int? OurScore { get; set; }
 
     [JsonPropertyName("score")]
-    public E621ScoreDto? Score { get; set; }
+    public int Score { get; set; }
+
+    [JsonPropertyName("up")]
+    public int Up { get; set; }
+
+    [JsonPropertyName("down")]
+    public int Down { get; set; }
 }
 
 public class E621RelationshipsDto
@@ -115,13 +100,25 @@ public class E621PoolDto
     public List<long> PostIds { get; set; } = new();
 }
 
-public class E621FileDto
+public class E621PostFilesDto
 {
-    [JsonPropertyName("width")]
-    public int Width { get; set; }
+    [JsonPropertyName("meta")]
+    public E621PostFilesMetaDto? Meta { get; set; }
 
-    [JsonPropertyName("height")]
-    public int Height { get; set; }
+    [JsonPropertyName("original")]
+    public E621PostFilesOriginalDto? Original { get; set; }
+
+    [JsonPropertyName("preview")]
+    public E621PostFilesImageDto? Preview { get; set; }
+
+    [JsonPropertyName("sample")]
+    public E621PostFilesImageDto? Sample { get; set; }
+}
+
+public class E621PostFilesMetaDto
+{
+    [JsonPropertyName("md5")]
+    public string Md5 { get; set; } = string.Empty;
 
     [JsonPropertyName("ext")]
     public string Ext { get; set; } = string.Empty;
@@ -129,14 +126,14 @@ public class E621FileDto
     [JsonPropertyName("size")]
     public long Size { get; set; }
 
-    [JsonPropertyName("md5")]
-    public string Md5 { get; set; } = string.Empty;
+    [JsonPropertyName("duration")]
+    public double? Duration { get; set; }
 
-    [JsonPropertyName("url")]
-    public string? Url { get; set; }
+    [JsonPropertyName("has_sample")]
+    public bool HasSample { get; set; }
 }
 
-public class E621PreviewDto
+public class E621PostFilesOriginalDto
 {
     [JsonPropertyName("width")]
     public int Width { get; set; }
@@ -148,19 +145,55 @@ public class E621PreviewDto
     public string? Url { get; set; }
 }
 
-public class E621SampleDto
+public class E621PostFilesImageDto
 {
-    [JsonPropertyName("has")]
-    public bool Has { get; set; }
-
     [JsonPropertyName("width")]
-    public int? Width { get; set; }
+    public int Width { get; set; }
 
     [JsonPropertyName("height")]
-    public int? Height { get; set; }
+    public int Height { get; set; }
 
-    [JsonPropertyName("url")]
-    public string? Url { get; set; }
+    [JsonPropertyName("jpg")]
+    public string? Jpg { get; set; }
+
+    [JsonPropertyName("webp")]
+    public string? Webp { get; set; }
+}
+
+public class E621PostStatsDto
+{
+    [JsonPropertyName("score")]
+    public E621ScoreDto? Score { get; set; }
+
+    [JsonPropertyName("fav_count")]
+    public int FavCount { get; set; }
+
+    [JsonPropertyName("is_favorited")]
+    public bool IsFavorited { get; set; }
+
+    [JsonPropertyName("vote")]
+    public int Vote { get; set; }
+
+    [JsonPropertyName("comment_count")]
+    public int CommentCount { get; set; }
+}
+
+public class E621PostHasDto
+{
+    [JsonPropertyName("parent")]
+    public bool Parent { get; set; }
+
+    [JsonPropertyName("children")]
+    public bool Children { get; set; }
+
+    [JsonPropertyName("active_children")]
+    public bool ActiveChildren { get; set; }
+
+    [JsonPropertyName("notes")]
+    public bool Notes { get; set; }
+
+    [JsonPropertyName("sample")]
+    public bool Sample { get; set; }
 }
 
 public class E621ScoreDto
